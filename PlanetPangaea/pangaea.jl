@@ -120,6 +120,12 @@ overflow = total_veg .> 1.0
 vegh_map[overflow] .= vegh_map[overflow] ./ total_veg[overflow]
 vegl_map[overflow] .= vegl_map[overflow] ./ total_veg[overflow]
 
+# --- Leaf Area Index (LAI) Base Fields ---
+# Scale base LAI relative to the area fractions. 
+# Dense high veg approaches ~6.5, dense low veg approaches ~2.5.
+laihv_map = vegh_map .* 6.5
+lailv_map = vegl_map .* 2.5
+
 raw_swl1 = zeros(Float64, lat_size, lon_size)
 raw_swl1[base_veg_map .== 1] .= 0.05
 raw_swl1[base_veg_map .== 2] .= 0.2
@@ -146,10 +152,10 @@ sst_map = 10.0 .+ 25.0 .* cos.(lat_grid_rad)
 sst_map = stabilize_field(sst_map, lsm_map .== 0, 2.0)
 
 # Re-masking
+laihv_map[lsm_map .== 0] .= 0.0
+lailv_map[lsm_map .== 0] .= 0.0
 vegh_map[lsm_map .== 0] .= 0.0
 vegl_map[lsm_map .== 0] .= 0.0
-swl1_map[lsm_map .== 0] .= NaN
-swl2_map[lsm_map .== 0] .= NaN
 
 # --- 3D Seasonal Expansions ---
 const time_steps = 12
@@ -163,10 +169,6 @@ swl1_3d = clamp.(swl1_map .* seasonal_multiplier, 0.0, 1.0)
 swl2_3d = clamp.(swl2_map .* seasonal_multiplier, 0.0, 1.0)
 
 ocean_mask_3d = repeat(lsm_map .== 0, 1, 1, time_steps)
-swl1_3d[ocean_mask_3d] .= NaN
-swl2_3d[ocean_mask_3d] .= NaN
-
-sst_map[lsm_map .== 1] .= NaN
 max_sst_amplitude = 4.0
 sst_amplitude_map = max_sst_amplitude .* abs.(sin.(lat_grid_rad))
 
@@ -174,7 +176,6 @@ sst_3d = sst_map .+ sst_amplitude_map .* sin.((2 * pi .* t_array ./ time_steps) 
 sst_3d = max.(sst_3d, 0.0)
 
 land_mask_3d = repeat(lsm_map .== 1, 1, 1, time_steps)
-sst_3d[land_mask_3d] .= NaN
 
 function export_dataset_to_netcdf(variables_dict, description, filename)
     lat_deg = collect(range(90, -90, length = lat_size))
@@ -242,9 +243,11 @@ export_dataset_to_netcdf(
 export_dataset_to_netcdf(
     Dict(
         "vegh" => Dict("data" => vegh_map, "std_name" => "area_fraction_of_high_vegetation", "units" => "1"),
-        "vegl" => Dict("data" => vegl_map, "std_name" => "area_fraction_of_low_vegetation", "units" => "1")
+        "vegl" => Dict("data" => vegl_map, "std_name" => "area_fraction_of_low_vegetation", "units" => "1"),
+        "lai_hv" => Dict("data" => laihv_map, "std_name" => "leaf_area_index_high_vegetation", "units" => "1"),
+        "lai_lv" => Dict("data" => lailv_map, "std_name" => "leaf_area_index_low_vegetation", "units" => "1")
     ),
-    "Vegetation Fractions", joinpath(outpath, "vegetation.nc")
+    "Vegetation Fractions and Leaf Area Index", joinpath(outpath, "vegetation.nc")
 )
 export_dataset_to_netcdf(
     Dict(
@@ -254,7 +257,7 @@ export_dataset_to_netcdf(
     "Volumetric Soil Moisture in Layers (12-Month Climatology)", joinpath(outpath, "soil_moisture.nc")
 )
 export_dataset_to_netcdf(
-    Dict("sst" => Dict("data" => sst_3d .+ 273, "std_name" => "sea_surface_temperature", "units" => "degC")),
+    Dict("sst" => Dict("data" => sst_3d .+ 273, "std_name" => "sea_surface_temperature", "units" => "K")),
     "Synthetic Sea Surface Temperature (12-Month Climatology)", joinpath(outpath, "sst.nc")
 )
 export_dataset_to_netcdf(
@@ -290,6 +293,8 @@ plot_panel!(fig[1, 1], orography_map, "Orography (m)", :terrain, (0, 3500))
 plot_panel!(fig[1, 2], lsm_map, "Land-Sea Mask", :grays, (0, 1), is_categorical = true)
 plot_panel!(fig[1, 3], vegh_map, "High Veg Fraction (vegh)", :Greens, (0, 1))
 plot_panel!(fig[1, 4], vegl_map, "Low Veg Fraction (vegl)", :YlGn, (0, 1))
+plot_panel!(fig[1, 5], laihv_map, "LAI High Veg (raw)", :Greens, (0, 6.5))
+plot_panel!(fig[1, 6], lailv_map, "LAI Low Veg (raw)", :YlGn, (0, 2.5))
 
 # --- Bottom Row ---
 plot_panel!(fig[2, 1], swl1_3d[:, :, 5], "Soil Moisture L1 (swl1)", :Blues, (0, 1))
